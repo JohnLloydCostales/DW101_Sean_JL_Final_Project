@@ -1,0 +1,56 @@
+services:
+  sqlserver:
+    image: mcr.microsoft.com/mssql/server:2022-latest
+    container_name: sqlserver
+    environment:
+      ACCEPT_EULA: "Y"
+      MSSQL_SA_PASSWORD: "YourStrong!Passw0rd"
+      MSSQL_MEMORY_LIMIT_MB: "1536"
+    ports:
+      - "1433:1433"
+    volumes:
+      - ./backups:/var/opt/mssql/backups
+
+  postgres-dw:
+    image: postgres:16
+    container_name: postgres-dw
+    environment:
+      POSTGRES_USER: dw_user
+      POSTGRES_PASSWORD: dw_pass
+      POSTGRES_DB: adventureworks_dw
+    ports:
+      - "5434:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+
+  airflow:
+    build: .
+    container_name: airflow
+    depends_on:
+      - sqlserver
+      - postgres-dw
+    environment:
+      AIRFLOW__CORE__LOAD_EXAMPLES: "False"
+      AIRFLOW__WEBSERVER__WORKERS: "1"
+      AIRFLOW__WEBSERVER__WEB_SERVER_MASTER_TIMEOUT: "600"
+      AIRFLOW__WEBSERVER__WEB_SERVER_WORKER_TIMEOUT: "600"
+      # slow PC: give DAG files more time to load, and look for new files sooner
+      AIRFLOW__CORE__DAGBAG_IMPORT_TIMEOUT: "300"
+      AIRFLOW__SCHEDULER__DAG_FILE_PROCESSOR_TIMEOUT: "600"
+      AIRFLOW__SCHEDULER__DAG_DIR_LIST_INTERVAL: "30"
+      AIRFLOW__SCHEDULER__MIN_FILE_PROCESS_INTERVAL: "60"
+    ports:
+      - "8080:8080"
+    volumes:
+      - ./dags:/opt/airflow/dags
+      - ./sql:/opt/airflow/sql
+    entrypoint: ["/bin/bash", "-c"]
+    command:
+      - |
+        airflow db migrate
+        airflow users create --username admin --password admin --firstname Admin --lastname User --role Admin --email admin@example.com
+        airflow scheduler &
+        exec airflow webserver
+
+volumes:
+  pgdata:
